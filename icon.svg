@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0b0d12"/>
+  <rect x="32" y="32" width="448" height="448" rx="92" fill="#171a22" stroke="#3b6cf5" stroke-width="10"/>
+  <!-- Dumbbell -->
+  <g fill="#f3f4f6">
+    <!-- Bar -->
+    <rect x="136" y="236" width="240" height="40" rx="14" fill="#3b6cf5"/>
+    <!-- Left plates -->
+    <rect x="86" y="180" width="38" height="152" rx="14"/>
+    <rect x="132" y="144" width="46" height="224" rx="16"/>
+    <!-- Right plates -->
+    <rect x="334" y="144" width="46" height="224" rx="16"/>
+    <rect x="388" y="180" width="38" height="152" rx="14"/>
+  </g>
+</svg>
