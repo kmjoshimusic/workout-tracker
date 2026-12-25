@@ -1598,7 +1598,7 @@
       <header class="overlay-header">
         <h2 class="overlay-title">History</h2>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" class="cloud-btn" id="open-backup-from-history">☁ Backup / Drive</button>
+          <button type="button" class="cloud-btn" id="open-backup-from-history">☁ Sync / Backup</button>
           <button type="button" class="icon-btn" id="close-history-page-btn" aria-label="Close">×</button>
         </div>
       </header>
@@ -1615,7 +1615,7 @@
       <header class="overlay-header">
         <h2 class="overlay-title">Weight</h2>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" class="cloud-btn" id="open-backup-from-weight">☁ Backup / Drive</button>
+          <button type="button" class="cloud-btn" id="open-backup-from-weight">☁ Sync / Backup</button>
           <button type="button" class="icon-btn" id="close-weight-page-btn" aria-label="Close">×</button>
         </div>
       </header>
@@ -1692,7 +1692,7 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="backup-sheet-title">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
-        <h3 class="sheet-title" id="backup-sheet-title">Backup &amp; Google Drive</h3>
+        <h3 class="sheet-title" id="backup-sheet-title">Auto-Sync &amp; Backup</h3>
         <button type="button" class="icon-btn" data-close-sheet="backup-sheet" aria-label="Close">×</button>
       </div>
 
@@ -1709,23 +1709,36 @@
       </div>
 
       <div class="sync-card">
-        <div class="sync-card-title">Direct Google Drive Sync</div>
+        <div class="sync-card-title">Auto-Sync (Your cPanel Host)</div>
         <p class="sync-card-desc">
-          Connect with a Google Cloud OAuth 2.0 Client ID (Drive API enabled, <code>drive.file</code> scope). Runs directly in your browser when hosted on <code>https://</code> or <code>http://localhost</code>.
+          Enter the URL of your <code>sync.php</code> file and your secret sync key. Once saved, your phone and tablet sync automatically whenever you open the app or make a change.
         </p>
         <input
-          type="text"
+          type="url"
           class="sync-input"
-          id="gdrive-client-id"
-          placeholder="Paste OAuth Client ID (xxx.apps.googleusercontent.com)"
+          id="sync-url-input"
+          placeholder="https://yourdomain.com/workout/sync.php"
           autocomplete="off"
         />
-        <button type="button" class="btn-primary" id="gdrive-connect-btn" style="padding:11px;font-size:0.88rem;margin-bottom:8px;">Connect Google Drive</button>
+        <input
+          type="password"
+          class="sync-input"
+          id="sync-key-input"
+          placeholder="Your secret sync key"
+          autocomplete="off"
+          style="margin-top:8px;"
+        />
+        <button type="button" class="btn-primary" id="sync-save-connect-btn" style="padding:11px;font-size:0.88rem;margin:10px 0 8px;">☁ Save &amp; Sync Now</button>
         <div class="sync-btn-row">
-          <button type="button" class="btn-secondary" id="gdrive-save-btn" disabled>☁ Save to Drive</button>
-          <button type="button" class="btn-secondary" id="gdrive-load-btn" disabled>↻ Load from Drive</button>
+          <button type="button" class="btn-secondary" id="sync-push-btn">↑ Push Now</button>
+          <button type="button" class="btn-secondary" id="sync-pull-btn">↓ Pull Now</button>
         </div>
-        <p class="drive-status" id="gdrive-status"></p>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:0.78rem;color:var(--muted);cursor:pointer;">
+          <input type="checkbox" id="sync-auto-toggle" checked style="accent-color:var(--accent);width:15px;height:15px;" />
+          Auto-sync automatically
+        </label>
+        <p class="drive-status" id="sync-last-text" style="margin-top:6px;font-size:0.72rem;color:var(--muted);"></p>
+        <p class="drive-status" id="sync-status"></p>
       </div>
     </div>
   </div>
@@ -2326,9 +2339,23 @@
       }
     }
 
+    const SYNC_URL_KEY = 'my_first_workout_sync_url_v11';
+    const SYNC_KEY_STORAGE = 'my_first_workout_sync_key_v11';
+    const SYNC_AUTO_KEY = 'my_first_workout_sync_auto_v11';
+    const SYNC_LAST_KEY = 'my_first_workout_sync_last_v11';
+    const LOCAL_UPDATED_KEY = 'my_first_workout_sync_local_updated_v11';
+    let isApplyingSync = false;
+    let syncPushTimer = null;
+
     function saveJSON(key, val) {
       try {
         localStorage.setItem(key, JSON.stringify(val));
+        if (typeof key === 'string' && !key.startsWith('my_first_workout_sync_') && !isApplyingSync) {
+          localStorage.setItem(LOCAL_UPDATED_KEY, JSON.stringify(new Date().toISOString()));
+          if (typeof scheduleAutoPush === 'function') {
+            scheduleAutoPush();
+          }
+        }
       } catch {
         // Ignore restricted storage errors
       }
@@ -3193,6 +3220,8 @@
       if (!data || typeof data !== 'object') {
         throw new Error('Invalid backup file format.');
       }
+      isApplyingSync = true;
+      try {
       if (Array.isArray(data.workouts)) {
         workouts = data.workouts;
         saveJSON(WORKOUT_STORAGE_KEY, workouts);
@@ -3225,14 +3254,24 @@
         };
         saveJSON(SCHEDULE_STORAGE_KEY, schedule);
       }
+      if (data.exportedAt) {
+        saveJSON(LOCAL_UPDATED_KEY, data.exportedAt);
+      }
+      } finally {
+        isApplyingSync = false;
+      }
       renderMain();
+      if (calendarPage && calendarPage.classList.contains('open')) renderCalendar();
       if (historyPage.classList.contains('open')) renderHistory();
       if (weightPage.classList.contains('open')) renderWeightPage();
     }
 
     function openBackupSheet() {
-      const savedId = loadJSON(GDRIVE_CLIENT_KEY, '');
-      if (savedId) document.getElementById('gdrive-client-id').value = savedId;
+      document.getElementById('sync-url-input').value = loadJSON(SYNC_URL_KEY, '');
+      document.getElementById('sync-key-input').value = loadJSON(SYNC_KEY_STORAGE, '');
+      const toggle = document.getElementById('sync-auto-toggle');
+      if (toggle) toggle.checked = loadJSON(SYNC_AUTO_KEY, true) !== false;
+      if (typeof updateSyncLastUI === 'function') updateSyncLastUI();
       openSheet('backup-sheet');
     }
 
@@ -3279,143 +3318,194 @@
       reader.readAsText(file);
     });
 
-    let gdriveAccessToken = null;
-    const gdriveStatusEl = document.getElementById('gdrive-status');
-    const gdriveSaveBtn = document.getElementById('gdrive-save-btn');
-    const gdriveLoadBtn = document.getElementById('gdrive-load-btn');
+    const syncStatusEl = document.getElementById('sync-status');
+    const syncLastEl = document.getElementById('sync-last-text');
+    const syncAutoToggle = document.getElementById('sync-auto-toggle');
 
-    function setDriveStatus(msg, kind) {
-      gdriveStatusEl.textContent = msg;
-      gdriveStatusEl.className = kind ? `drive-status ${kind}` : 'drive-status';
+    function setSyncStatus(msg, kind) {
+      if (!syncStatusEl) return;
+      syncStatusEl.textContent = msg;
+      syncStatusEl.className = kind ? `drive-status ${kind}` : 'drive-status';
     }
 
-    function loadGoogleGsiScript() {
-      return new Promise((resolve, reject) => {
-        if (window.google && window.google.accounts && window.google.accounts.oauth2) {
-          resolve();
-          return;
-        }
-        const s = document.createElement('script');
-        s.src = 'https://accounts.google.com/gsi/client';
-        s.async = true;
-        s.onload = () => resolve();
-        s.onerror = () => reject(new Error('Could not load Google Sign-In script.'));
-        document.head.appendChild(s);
+    function formatSyncTime(iso) {
+      if (!iso) return 'Not synced yet';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return 'Not synced yet';
+      return 'Last synced: ' + d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+
+    function updateSyncLastUI(iso) {
+      if (iso) saveJSON(SYNC_LAST_KEY, iso);
+      const val = iso || loadJSON(SYNC_LAST_KEY, '');
+      if (syncLastEl) syncLastEl.textContent = formatSyncTime(val);
+    }
+
+    function getSyncConfig() {
+      const url = (loadJSON(SYNC_URL_KEY, '') || '').trim();
+      const key = (loadJSON(SYNC_KEY_STORAGE, '') || '').trim();
+      const auto = loadJSON(SYNC_AUTO_KEY, true) !== false;
+      return { url, key, auto };
+    }
+
+    if (syncAutoToggle) {
+      syncAutoToggle.checked = loadJSON(SYNC_AUTO_KEY, true) !== false;
+      syncAutoToggle.addEventListener('change', () => {
+        saveJSON(SYNC_AUTO_KEY, syncAutoToggle.checked);
+        showToast(syncAutoToggle.checked ? 'Auto-sync enabled' : 'Auto-sync paused');
       });
     }
+    updateSyncLastUI();
 
-    document.getElementById('gdrive-connect-btn').addEventListener('click', async () => {
-      const clientId = document.getElementById('gdrive-client-id').value.trim();
-      if (!clientId) {
-        setDriveStatus('Paste your Google Cloud OAuth Client ID first.', 'err');
-        return;
+    function scheduleAutoPush() {
+      const cfg = getSyncConfig();
+      if (!cfg.url || !cfg.key || !cfg.auto) return;
+      clearTimeout(syncPushTimer);
+      syncPushTimer = setTimeout(() => {
+        pushToSyncServer({ silent: true });
+      }, 1500);
+    }
+
+    async function pushToSyncServer(opts = {}) {
+      const cfg = getSyncConfig();
+      if (!cfg.url || !cfg.key) {
+        if (!opts.silent) setSyncStatus('Enter your sync.php URL and secret key first.', 'err');
+        return false;
       }
-      saveJSON(GDRIVE_CLIENT_KEY, clientId);
-
-      if (window.location.protocol === 'file:') {
-        setDriveStatus('Google OAuth requires http://localhost or https:// (not file://). Use Export Backup instead.', 'err');
-        return;
-      }
-
-      setDriveStatus('Loading Google Sign-In...', '');
+      if (!opts.silent) setSyncStatus('Saving to server...', '');
       try {
-        await loadGoogleGsiScript();
-        const tokenClient = window.google.accounts.oauth2.initTokenClient({
-          client_id: clientId,
-          scope: 'https://www.googleapis.com/auth/drive.file',
-          callback: (resp) => {
-            if (resp && resp.access_token) {
-              gdriveAccessToken = resp.access_token;
-              gdriveSaveBtn.disabled = false;
-              gdriveLoadBtn.disabled = false;
-              setDriveStatus('Connected to Google Drive.', 'ok');
-            } else {
-              setDriveStatus('Google Sign-In was canceled or denied.', 'err');
-            }
-          }
+        const payload = buildBackupPayload();
+        const res = await fetch(cfg.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Sync-Key': cfg.key
+          },
+          body: JSON.stringify(payload)
         });
-        tokenClient.requestAccessToken({ prompt: 'consent' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Server error (${res.status})`);
+        saveJSON(LOCAL_UPDATED_KEY, payload.exportedAt);
+        updateSyncLastUI(data.savedAt || payload.exportedAt);
+        setSyncStatus(opts.silent ? 'Auto-synced to server.' : 'Saved to your server!', 'ok');
+        if (!opts.silent) showToast('Synced to server');
+        return true;
       } catch (err) {
-        setDriveStatus(err.message || 'Could not connect to Google Drive.', 'err');
+        if (!opts.silent) setSyncStatus(err.message || 'Could not reach sync.php.', 'err');
+        return false;
       }
-    });
+    }
 
-    async function findDriveBackupFileId() {
+    async function pullFromSyncServer(opts = {}) {
+      const cfg = getSyncConfig();
+      if (!cfg.url || !cfg.key) {
+        if (!opts.silent) setSyncStatus('Enter your sync.php URL and secret key first.', 'err');
+        return null;
+      }
+      if (!opts.silent) setSyncStatus('Checking server...', '');
       try {
-        const q = encodeURIComponent(`name='${GDRIVE_BACKUP_NAME}' and trashed=false`);
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&spaces=drive`, {
-          headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+        const res = await fetch(cfg.url, {
+          method: 'GET',
+          headers: { 'X-Sync-Key': cfg.key },
+          cache: 'no-store'
         });
-        if (!res.ok) throw new Error('Drive search failed.');
-        const data = await res.json();
-        return data.files && data.files[0] ? data.files[0].id : null;
-      } catch {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Server error (${res.status})`);
+        if (data && data.empty) {
+          if (!opts.silent) setSyncStatus('Server is empty — tap Push Now to upload your first backup.', '');
+          return { empty: true };
+        }
+        applyBackupPayload(data);
+        updateSyncLastUI(data.serverSavedAt || data.exportedAt || new Date().toISOString());
+        setSyncStatus('Loaded latest from server!', 'ok');
+        if (!opts.silent) showToast('Loaded from server');
+        return data;
+      } catch (err) {
+        if (!opts.silent) setSyncStatus(err.message || 'Could not load from sync.php.', 'err');
         return null;
       }
     }
 
-    gdriveSaveBtn.addEventListener('click', async () => {
-      if (!gdriveAccessToken) return;
-      setDriveStatus('Saving to Google Drive...', '');
+    // Smart two-way sync: compares server timestamp vs local timestamp
+    async function smartSyncWithServer(opts = {}) {
+      const cfg = getSyncConfig();
+      if (!cfg.url || !cfg.key) return;
+      if (opts.silent && !cfg.auto) return;
+      if (!opts.silent) setSyncStatus('Syncing with server...', '');
       try {
-        const fileId = loadJSON(GDRIVE_FILE_ID_KEY, null) || await findDriveBackupFileId();
-        const content = JSON.stringify(buildBackupPayload(), null, 2);
-        const metadata = { name: GDRIVE_BACKUP_NAME, mimeType: 'application/json' };
-        const boundary = 'workout_tracker_boundary_12345';
-        const CRLF = String.fromCharCode(13, 10);
-        const body =
-          `--${boundary}${CRLF}` +
-          `Content-Type: application/json; charset=UTF-8${CRLF}${CRLF}` +
-          JSON.stringify(metadata) + CRLF +
-          `--${boundary}${CRLF}` +
-          `Content-Type: application/json${CRLF}${CRLF}` +
-          content + CRLF +
-          `--${boundary}--`;
-
-        const url = fileId
-          ? `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`
-          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
-        const method = fileId ? 'PATCH' : 'POST';
-
-        const res = await fetch(url, {
-          method,
-          headers: {
-            Authorization: `Bearer ${gdriveAccessToken}`,
-            'Content-Type': `multipart/related; boundary=${boundary}`
-          },
-          body
+        const res = await fetch(cfg.url, {
+          method: 'GET',
+          headers: { 'X-Sync-Key': cfg.key },
+          cache: 'no-store'
         });
+        const remote = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(remote.error || `Server error (${res.status})`);
 
-        if (!res.ok) throw new Error('Upload failed.');
-        const saved = await res.json();
-        if (saved && saved.id) saveJSON(GDRIVE_FILE_ID_KEY, saved.id);
-        setDriveStatus(`Saved ${GDRIVE_BACKUP_NAME} to Drive.`, 'ok');
-        showToast('Saved to Google Drive');
-      } catch (err) {
-        setDriveStatus(err.message || 'Could not save to Google Drive.', 'err');
-      }
-    });
-
-    gdriveLoadBtn.addEventListener('click', async () => {
-      if (!gdriveAccessToken) return;
-      setDriveStatus('Loading from Google Drive...', '');
-      try {
-        const fileId = loadJSON(GDRIVE_FILE_ID_KEY, null) || await findDriveBackupFileId();
-        if (!fileId) {
-          setDriveStatus('No backup file found in Drive yet.', 'err');
+        if (remote && remote.empty) {
+          await pushToSyncServer({ silent: true });
+          setSyncStatus('Connected & uploaded your first backup!', 'ok');
+          if (!opts.silent) showToast('First backup saved!');
           return;
         }
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
-          headers: { Authorization: `Bearer ${gdriveAccessToken}` }
-        });
-        if (!res.ok) throw new Error('Download failed.');
-        const data = await res.json();
-        applyBackupPayload(data);
-        saveJSON(GDRIVE_FILE_ID_KEY, fileId);
-        setDriveStatus('Restored latest backup from Drive.', 'ok');
-        showToast('Loaded from Google Drive');
+
+        const remoteMs = remote && remote.exportedAt ? Date.parse(remote.exportedAt) : 0;
+        const localIso = loadJSON(LOCAL_UPDATED_KEY, '');
+        const localMs = localIso ? Date.parse(localIso) : 0;
+
+        if (remoteMs > localMs) {
+          applyBackupPayload(remote);
+          updateSyncLastUI(remote.serverSavedAt || remote.exportedAt);
+          setSyncStatus('Pulled newer data from server!', 'ok');
+          if (!opts.silent) showToast('Synced latest from server');
+        } else if (localMs > remoteMs) {
+          await pushToSyncServer({ silent: true });
+          setSyncStatus('Pushed newer local data to server!', 'ok');
+          if (!opts.silent) showToast('Pushed latest to server');
+        } else {
+          updateSyncLastUI(remote.serverSavedAt || remote.exportedAt);
+          setSyncStatus('Everything is up to date.', 'ok');
+          if (!opts.silent) showToast('Already up to date');
+        }
       } catch (err) {
-        setDriveStatus(err.message || 'Could not load from Google Drive.', 'err');
+        if (!opts.silent) setSyncStatus(err.message || 'Could not sync with server.', 'err');
+      }
+    }
+
+    document.getElementById('sync-save-connect-btn').addEventListener('click', () => {
+      const url = document.getElementById('sync-url-input').value.trim();
+      const key = document.getElementById('sync-key-input').value.trim();
+      if (!url || !key) {
+        setSyncStatus('Please enter both your sync.php URL and secret key.', 'err');
+        return;
+      }
+      saveJSON(SYNC_URL_KEY, url);
+      saveJSON(SYNC_KEY_STORAGE, key);
+      smartSyncWithServer({ silent: false });
+    });
+
+    document.getElementById('sync-push-btn').addEventListener('click', () => {
+      const url = document.getElementById('sync-url-input').value.trim();
+      const key = document.getElementById('sync-key-input').value.trim();
+      if (url) saveJSON(SYNC_URL_KEY, url);
+      if (key) saveJSON(SYNC_KEY_STORAGE, key);
+      pushToSyncServer({ silent: false });
+    });
+
+    document.getElementById('sync-pull-btn').addEventListener('click', () => {
+      const url = document.getElementById('sync-url-input').value.trim();
+      const key = document.getElementById('sync-key-input').value.trim();
+      if (url) saveJSON(SYNC_URL_KEY, url);
+      if (key) saveJSON(SYNC_KEY_STORAGE, key);
+      pullFromSyncServer({ silent: false });
+    });
+
+    // Automatically check server when opening the app or switching back to it
+    window.addEventListener('load', () => {
+      setTimeout(() => smartSyncWithServer({ silent: true }), 400);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        smartSyncWithServer({ silent: true });
       }
     });
 

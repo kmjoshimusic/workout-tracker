@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workout-tracker-v10';
+const CACHE_NAME = 'workout-tracker-v11';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -31,11 +31,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Keep Google OAuth & Drive API calls live on the network
-  if (
-    url.hostname.includes('google') ||
-    url.hostname.includes('gstatic')
-  ) {
+  // Always bypass cache for sync.php API calls
+  if (url.pathname.includes('sync.php')) {
     event.respondWith(fetch(req));
     return;
   }
